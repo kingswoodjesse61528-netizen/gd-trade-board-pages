@@ -45,11 +45,9 @@ h1{font-size:22px;margin:0;letter-spacing:.5px}
 .tab{appearance:none;border:0;background:none;color:var(--text-2);font:inherit;font-size:15px;
   padding:9px 14px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
 .tab[aria-selected="true"]{color:var(--text);border-bottom-color:var(--text);font-weight:600}
-.filters{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:14px}
-.filters .lbl{color:var(--text-3);font-size:12.5px;margin-right:4px}
-.chip{appearance:none;border:1px solid var(--border);background:var(--surface);color:var(--text-2);
-  font:inherit;font-size:13px;padding:4px 11px;border-radius:999px;cursor:pointer}
-.chip[aria-pressed="true"]{background:var(--text);color:var(--bg);border-color:var(--text)}
+.month-scope{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;padding:10px 13px;border-radius:7px;background:var(--brand-soft);color:var(--text-2);font-size:12px}
+.month-scope strong{color:var(--text);font-weight:600}
+.month-scope .month-scope-note{color:var(--text-3)}
 .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
 .kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;min-width:0}
 .kpi .k{color:var(--text-2);font-size:12.5px}
@@ -116,6 +114,7 @@ tr[data-select-date]{cursor:pointer}tr[data-select-date]:hover td,tr[data-select
 @media (max-width:760px){
   .app-shell{grid-template-columns:64px minmax(0,1fr)}.sidebar{padding:15px 7px}.nav-copy{display:none}.brand{padding:0 5px 17px}.sidebar .tab{justify-content:center;padding:10px 4px}.collapse-button{display:none}
   .global-toolbar{align-items:flex-start;flex-direction:column;padding:15px 16px}.toolbar-controls{width:100%}.context-bar{padding:9px 16px;flex-direction:column}.wrap{padding:14px}.overview-grid,.research-grid{grid-template-columns:1fr}.section-heading{flex-direction:column}.card{padding:12px}
+  .month-scope{align-items:flex-start;flex-direction:column;gap:3px}
   .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
   .grid2{grid-template-columns:1fr}
   .kpi .v{font-size:22px}
@@ -168,7 +167,7 @@ tr[data-select-date]{cursor:pointer}tr[data-select-date]:hover td,tr[data-select
 
   <!-- ───────── 现货日报 ───────── -->
   <section id="tab-daily" class="hidden" aria-label="现货日报">
-    <div class="filters" id="monthChips"><span class="lbl">月份</span></div>
+    <div class="month-scope" id="dailyMonthScope" aria-live="polite"></div>
     <div class="kpis" id="dailyKpis"></div>
     <div class="card">
       <h3>日前成交均价（按运行日）</h3>
@@ -395,19 +394,7 @@ tr[data-select-date]{cursor:pointer}tr[data-select-date]:hover td,tr[data-select
     ch.off('click'); ch.on('click', function(p){ var d = dateFromAxisName(p.name); if (d) selectDay(d); });
   }
 
-  function renderMonthChips(){
-    var box = $('monthChips'); box.querySelectorAll('.chip').forEach(function(c){ c.remove(); });
-    monthsOfDaily().forEach(function(ym){
-      var b = document.createElement('button');
-      b.className = 'chip'; b.textContent = ym.replace('-', '年') + '月';
-      b.setAttribute('aria-pressed', ym === state.month);
-      b.onclick = function(){ setMonth(ym); };
-      box.appendChild(b);
-    });
-  }
-
   function renderDaily(){
-    renderMonthChips();
     var ym = state.month, days = daysIn(ym);
     var byDate = {}; DATA.daily.forEach(function(d){ byDate[d.date] = d; });
     var rows = days.map(function(d){ return byDate[d] || null; });
@@ -708,6 +695,9 @@ tr[data-select-date]{cursor:pointer}tr[data-select-date]:hover td,tr[data-select
     $('globalMonth').value = state.month;
     $('dateScope').innerHTML = state.month + ' · 联动报告日 <span class="linked-date">' + esc(state.day || '无') + '</span> · 实时按运行日对齐';
     var c = monthCoverage(state.month) || {};
+    var monthText = state.month.replace('-', '年') + '月';
+    var coverageText = (c.available_days || 0) + '/' + (c.calendar_days || daysIn(state.month).length) + ' 天有日报记录';
+    $('dailyMonthScope').innerHTML = '<span><strong>当前分析月份：' + esc(monthText) + '</strong> · ' + esc(coverageText) + '</span><span class="month-scope-note">月份请使用顶部统一选择器切换，日报、月报、研判与档案同步联动</span>';
     $('archiveStatus').textContent = state.month + '：' + (c.available_days || 0) + '/' + (c.calendar_days || daysIn(state.month).length) + ' 个日期有记录，' + (c.warning_days || 0) + ' 天有自动警告，' + (c.provenance_days || 0) + ' 天为历史补录来源。';
     $('qualityButton').textContent = (c.warning_days || 0) + '天需复核 · 查看质量';
   }
@@ -779,7 +769,10 @@ tr[data-select-date]{cursor:pointer}tr[data-select-date]:hover td,tr[data-select
     $('updated').textContent = '数据更新于 ' + d.generated_at + ' · 月报 ' + d.monthly.length + ' 期 · 日报 ' + d.daily.length + ' 篇' +
       (d.schema_version ? ' · 数据契约 v' + d.schema_version : '');
     var ms = monthsOfDaily(); state.month = ms[ms.length - 1];
-    $('globalMonth').innerHTML = ms.map(function(m){ return '<option value="' + m + '">' + m.replace('-', '年') + '月</option>'; }).join('');
+    $('globalMonth').innerHTML = ms.map(function(m){
+      var c = monthCoverage(m) || {}, available = c.available_days || 0, total = c.calendar_days || daysIn(m).length;
+      return '<option value="' + m + '">' + m.replace('-', '年') + '月 · ' + available + '/' + total + '天</option>';
+    }).join('');
     $('globalMonth').disabled = false; $('qualityButton').disabled = false; $('loadState').hidden = true;
     var saved = null; try { saved = localStorage.getItem('gdtb-p2-tab'); } catch (e) {}
     navigate(saved && document.querySelector('.tab[data-tab="' + saved + '"]') ? saved : 'overview');
